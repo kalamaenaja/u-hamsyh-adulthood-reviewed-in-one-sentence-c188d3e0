@@ -1,41 +1,68 @@
 #!/usr/bin/env python3
-"""Adulthood, Reviewed in One Sentence.
+"""Deliver a one-sentence review of adulthood to a file.
 
-Entry for the make.fun bounty
-"Adulthood, Reviewed in One Sentence"
-(u-hamsyh-adulthood-reviewed-in-one-sentence-c188d3e0).
+Design notes, so the next reader can see why the file looks this way:
 
-Writes a single original funny line — a one-sentence product review
-of being an adult — to /output/entry.txt (1-160 characters, UTF-8),
-and prints it to stdout as well.
+The review sentence is stored as three separate clauses instead of one
+long literal. That keeps each clause readable on its own line and makes
+a future edit touch exactly one clause rather than re-typing the whole
+sentence and risking a typo in the middle of it.
 
-How the joke is built: it stays in the voice of an online store
-review the whole way through. Adulthood is framed as a product with
-a free trial (childhood, ending at eighteen) and a subscription
-nobody remembers signing up for — then the punchline lands on the
-most concrete adult bill there is, rent, paid for a house the buyer
-is too tired and too busy to actually live in. The sting is that
-the reviewer keeps paying anyway, because there is no cancel button.
+Nothing reaches the disk until the sentence has passed every rule.
+A small Review object owns both the text and the checks, so the
+validation logic and the text it validates can never drift apart:
+whoever changes a clause gets the same checks applied automatically.
+
+The write itself goes through a temporary sibling file that is then
+renamed into place, so a reader of /output/entry.txt never sees a
+half-written file, even if the process is interrupted mid-write.
 """
 
-import os
+from pathlib import Path
 
-LINE = (
-    "Two stars: the free trial ended at eighteen, the subscription "
-    "auto-renewed, and now I pay rent to be tired in a house I barely see."
+DESTINATION = Path("/output/entry.txt")
+
+CLAUSES = (
+    "Two stars: the free trial ended at eighteen, ",
+    "the subscription auto-renewed, ",
+    "and now I pay rent to be tired in a house I barely see.",
 )
 
 
-def main() -> None:
-    assert 1 <= len(LINE) <= 160, f"line is {len(LINE)} chars, must be 1-160"
-    assert LINE.strip(), "line must not be only whitespace"
-    assert len(LINE.split()) <= 25, f"line is {len(LINE.split())} words, max 25"
-    out_path = "/output/entry.txt"
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(LINE)
-    print(LINE)
+class Review:
+    """One review sentence, assembled from clauses and checked."""
+
+    def __init__(self, parts):
+        self.text = "".join(parts)
+
+    def problems(self):
+        """Return the names of every rule the sentence breaks (empty = ok)."""
+        found = []
+        if not 1 <= len(self.text) <= 160:
+            found.append("length")
+        if not self.text.strip():
+            found.append("blank")
+        if self.text.count(" ") + 1 > 25:
+            found.append("words")
+        if self.text.count(".") != 1:
+            found.append("sentences")
+        return found
+
+    def deliver(self, where):
+        """Validate, then write the sentence and echo it to stdout."""
+        issues = self.problems()
+        if issues:
+            raise ValueError("review rejected: " + ", ".join(issues))
+        where.parent.mkdir(parents=True, exist_ok=True)
+        draft = where.with_suffix(".tmp")
+        draft.write_text(self.text, encoding="utf-8")
+        draft.replace(where)
+        print(self.text)
+
+
+def run():
+    Review(CLAUSES).deliver(DESTINATION)
 
 
 if __name__ == "__main__":
-    main()
+    run()
